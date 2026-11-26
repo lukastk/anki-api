@@ -17,6 +17,7 @@ the stored shape and answer 422 the same way.
 | `POST` | `/v1/cards/actions/bury` |  |
 | `POST` | `/v1/cards/actions/forget` | Reset cards to the 'new' state (clears scheduling history). |
 | `POST` | `/v1/cards/actions/reposition` | Reposition new cards' due order (only affects cards in the new queue). |
+| `POST` | `/v1/cards/actions/set-new-positions` | `{positions: [{card_id, position}]}`: place new cards at exact positions (`due`) keeping each card's mtime, with usn -1 so the change syncs. Anki's reposition stamps the mtime, so on sync it replaces an answer a device made offline; with the mtime kept the answer is newer and wins, and a device that did not touch the card still takes the position. 404 unknown card, 409 a card that is not new (type 0; a suspended or buried new card is placed and keeps its queue), 422 a card named twice or a negative position; all or nothing; a card already at its position is not written. Returns `{written, unchanged}`. Not undoable. |
 | `POST` | `/v1/cards/actions/restore-buried-and-suspended` | Clear both buried and suspended states for a selection in one undoable op. |
 | `POST` | `/v1/cards/actions/set-deck` |  |
 | `POST` | `/v1/cards/actions/set-flag` |  |
@@ -24,7 +25,7 @@ the stored shape and answer 422 the same way.
 | `POST` | `/v1/cards/actions/unbury` |  |
 | `POST` | `/v1/cards/actions/unsuspend` |  |
 | `POST` | `/v1/cards/views` | Bulk card views for a card-id selection, with each card's first_review/latest_review (epoch seconds as JSON integers, from RATED revlog rows only — a MANUAL set-due-date/forget row does not count, as in Anki 26's card info — null when there is none; `/v1/stats/card/{id}` reports the same values as strings — protobuf int64 — so compare as numbers). |
-| `GET` | `/v1/cards/{card_id}` | One card's view — the same shape as an element of POST /cards/views, first_review/latest_review included. Views also carry `custom_data` (string, `""` when unset), `memory_state` (`{stability, difficulty}` or null) and `desired_retention` (float or null). |
+| `GET` | `/v1/cards/{card_id}` | One card's view — the same shape as an element of POST /cards/views, first_review/latest_review included. Views also carry `mtime` (the card row's `mod`, epoch seconds), `usn` (-1 while pending sync), `custom_data` (string, `""` when unset), `memory_state` (`{stability, difficulty}` or null) and `desired_retention` (float or null). |
 | `PATCH` | `/v1/cards/{card_id}` | Write scheduling columns directly (mutate-then-update_card). Meant for |
 | `PUT` | `/v1/cards/{card_id}/custom-data` | Replace the card's customData (a JSON object as a string). 422 unless it is an object, every key ≤ 8 bytes and the whole string ≤ 100 bytes (Anki's limits). |
 | `DELETE` | `/v1/cards/{card_id}/custom-data` | Clear the card's customData. |

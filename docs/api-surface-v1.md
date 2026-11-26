@@ -244,6 +244,7 @@ Card state, deletion, rendering, and **all card-driven bulk scheduling actions**
 | GET | `/cards/forget-defaults` | Forget dialog defaults | `?context` | `{restore_position, reset_counts}` | `schedule_cards_as_new_defaults` |
 | POST | `/cards/actions/set-due-date` | Set due date | `{card_ids[], days:'5'\|'5-7'\|'5!', config_key?}` | `{changes}` | `col.sched.set_due_date` |
 | POST | `/cards/actions/reposition` | Reposition new cards | `{card_ids[], starting_from, step_size, randomize, shift_existing}` | `{count,changes}` | `col.sched.reposition_new_cards` |
+| POST | `/cards/actions/set-new-positions` | Place new cards at exact positions, mtime kept | `{positions:[{card_id, position}]}` | `{written, unchanged}` | `update cards set due, usn` in `col.db.transact` |
 | GET | `/cards/reposition-defaults` | Reposition dialog defaults | — | `{random, shift}` | `col.sched.reposition_defaults` |
 | POST | `/cards/actions/grade-now` | Grade cards immediately at a rating | `{card_ids[], rating:AGAIN\|HARD\|GOOD\|EASY}` | `{changes}` | `col._backend.grade_now` |
 | POST | `/cards/actions/regenerate` | Regen cards after direct note edits | `{note_ids[], mark_modified, generate_cards}` | `{count,changes}` | `col.after_note_updates` |

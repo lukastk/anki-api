@@ -41,6 +41,15 @@ class RepositionNew(CardIds):
     shift_existing: bool = False
 
 
+class NewPosition(RequestModel):
+    card_id: str
+    position: int = Field(ge=0, le=2_147_483_647, description="the new card's due (its new-queue position)")
+
+
+class SetNewPositions(RequestModel):
+    positions: list[NewPosition]
+
+
 class PatchCard(RequestModel):
     interval: int | None = Field(default=None, ge=0, description="interval in days (ivl)")
     factor: int | None = Field(default=None, ge=0, description="ease per-mille, e.g. 2500")
@@ -98,6 +107,8 @@ def _card_view(card, review_bounds: tuple[int, int] | None) -> dict:
         "queue": card.queue,
         "type": card.type,
         "due": card.due,
+        "mtime": card.mod,
+        "usn": card.usn,
         "interval": card.ivl,
         "factor": card.factor,
         "reps": card.reps,
@@ -249,6 +260,56 @@ def reposition(body: RepositionNew, handle: CollectionHandle = Depends(get_handl
             body.randomize, body.shift_existing,
         )
         return mutation(out.changes, count=out.count)
+
+
+@router.post("/actions/set-new-positions")
+def set_new_positions(body: SetNewPositions, handle: CollectionHandle = Depends(get_handle)) -> dict:
+    """Place new cards at exact new-queue positions, keeping each card's mtime.
+
+    `/cards/actions/reposition` is Anki's own operation, and it stamps every card it names
+    with the current mtime (rslib `sort_cards_inner` -> `update_card_inner`). A sync merges
+    a card row by mtime: a row pending sync on the receiving side is replaced only by a
+    newer one (rslib `add_or_update_card_if_newer`). So if a learner answers a new card
+    offline on a device and a reposition is then written for it here, the reposition's
+    newer row replaces the answer when the device syncs, and the card comes back new.
+
+    This route writes `due` and `usn = col.usn()` (so the change syncs) and leaves `mod`
+    as it was. Against a device that answered the card, the answer's mtime is newer and it
+    wins on both sides; against a device that did not touch the card, the row is not
+    pending there and the new position is taken as with any change.
+
+    Every named card must exist (404) and be a new card, `type` 0 (409); a suspended or
+    buried new card is placed and keeps its queue. A card named twice is 422. All or
+    nothing: everything is checked before anything is written. A card already at its
+    position is not written. The write runs in `col.db.transact`, which bumps `col.mod`
+    (see `POST /revlog`); like that route it is not undoable."""
+    wanted: dict[int, int] = {}
+    for entry in body.positions:
+        cid = parse_id(entry.card_id)
+        if cid in wanted:
+            raise HTTPException(status_code=422, detail=f"card {cid} is named more than once")
+        wanted[cid] = entry.position
+    if not wanted:
+        return {"written": 0, "unchanged": 0}
+    with handle.locked() as col:
+        rows = {cid: (ctype, due) for cid, ctype, due in col.db.all(
+            f"select id, type, due from cards where id in {ids2str(list(wanted))}",
+        )}
+        missing = next((cid for cid in wanted if cid not in rows), None)
+        if missing is not None:
+            raise HTTPException(status_code=404, detail=f"card {missing} not found")
+        studied = [cid for cid in wanted if rows[cid][0] != 0]
+        if studied:
+            raise HTTPException(
+                status_code=409, detail=f"not new card(s): {', '.join(map(str, studied))}",
+            )
+        usn = col.usn()
+        writes = [(pos, usn, cid) for cid, pos in wanted.items() if rows[cid][1] != pos]
+        if writes:
+            col.db.transact(lambda: col.db.executemany(
+                "update cards set due = ?, usn = ? where id = ?", writes,
+            ))
+    return {"written": len(writes), "unchanged": len(wanted) - len(writes)}
 
 
 @router.post("/actions/set-deck")
