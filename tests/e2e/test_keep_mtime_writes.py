@@ -27,7 +27,7 @@ def _view(api, cid: str) -> dict:
 
 WRITES = {
     "set-due-date": (True, lambda api, cid, keep: api.post(
-        "/review/set-due-date", json={"card_ids": [cid], "days": "5", **keep})),
+        "/review/set-due-date", json={"card_ids": [cid], "days": "40", **keep})),
     "set-custom-data": (False, lambda api, cid, keep: api.put(
         f"/cards/{cid}/custom-data", json={"custom_data": '{"t":"0"}', **keep})),
     "clear-custom-data": (False, lambda api, cid, keep: api.delete(
@@ -69,7 +69,7 @@ def test_keep_mtime_restores_only_the_named_cards(api):
     named, other = _card(api, "N", review=True), _card(api, "O", review=True)
     named_before, other_before = _view(api, named), _view(api, other)
     time.sleep(1.1)
-    r = api.post("/review/set-due-date", json={"card_ids": [named], "days": "7", "keep_mtime": True})
+    r = api.post("/review/set-due-date", json={"card_ids": [named], "days": "40", "keep_mtime": True})
     assert r.status_code == 200, r.text
     named_after = _view(api, named)
     assert named_after["due"] != named_before["due"] and named_after["mtime"] == named_before["mtime"]
