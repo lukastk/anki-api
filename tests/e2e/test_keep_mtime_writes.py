@@ -61,8 +61,22 @@ def test_keep_mtime_applies_ankis_write_and_keeps_the_mtime_while_the_default_st
     assert EFFECT[name](before[kept], after[kept]) and EFFECT[name](before[stamped], after[stamped])
     if name == "set-due-date":
         assert after[kept]["due"] == after[stamped]["due"]  # the same reschedule either way
-    assert after[kept]["mtime"] == before[kept]["mtime"] and after[kept]["usn"] == -1
+    # one second before the card's own mtime: a device change that does not move the mtime (Anki's set-flag)
+    # must still be newer, or the two sides tie and each keeps its own row
+    assert after[kept]["mtime"] == before[kept]["mtime"] - 1 and after[kept]["usn"] == -1
     assert after[stamped]["mtime"] > before[stamped]["mtime"]  # the control: Anki's own op stamps it
+
+
+def test_ankis_set_flag_leaves_the_mtime(api):
+    """Why a kept mtime steps back one second: Anki's set-flag changes the card row and its usn but not its
+    mtime, so an mtime kept equal would tie with a flag set on an unsynced device, and on a tie each side keeps
+    its own row (measured with two clients on the test account: the clients disagreed afterwards)."""
+    cid = _card(api, "F")
+    before = _view(api, cid)
+    time.sleep(1.1)
+    api.post("/cards/actions/set-flag", json={"card_ids": [cid], "flag": 3})
+    after = _view(api, cid)
+    assert (after["flag"], after["usn"], after["mtime"]) == (3, -1, before["mtime"])
 
 
 def test_keep_mtime_restores_only_the_named_cards(api):
@@ -72,5 +86,5 @@ def test_keep_mtime_restores_only_the_named_cards(api):
     r = api.post("/review/set-due-date", json={"card_ids": [named], "days": "40", "keep_mtime": True})
     assert r.status_code == 200, r.text
     named_after = _view(api, named)
-    assert named_after["due"] != named_before["due"] and named_after["mtime"] == named_before["mtime"]
+    assert named_after["due"] != named_before["due"] and named_after["mtime"] == named_before["mtime"] - 1
     assert _view(api, other) == other_before

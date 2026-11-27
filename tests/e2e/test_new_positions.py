@@ -35,7 +35,9 @@ def test_positions_are_written_exactly_and_mtime_is_kept_while_usn_marks_it_for_
     assert (after[cids[0]]["due"], after[cids[1]]["due"]) == (30, 10)
     assert after[cids[2]] == before[cids[2]]  # a card not named is untouched
     for cid in cids[:2]:
-        assert after[cid]["mtime"] == before[cid]["mtime"]  # the point of the route
+        # the point of the route: never newer than before, and one second older, so that a change on a device
+        # that does not move the mtime (Anki's set-flag) still wins rather than tying
+        assert after[cid]["mtime"] == before[cid]["mtime"] - 1
         assert after[cid]["usn"] == -1  # and it still syncs
     assert int(api.get("/collection").json()["modified"]) > col_mod  # the collection is marked modified
 

@@ -12,7 +12,7 @@ from pydantic import Field
 from ..collection_handle import CollectionHandle
 from ..deps import get_handle
 from ..ids import parse_id, parse_ids
-from ..keep_mtime import keeping_mtime
+from ..keep_mtime import STEP_BACK, keeping_mtime
 from ..schemas.common import Mutation, RequestModel, mutation
 
 router = APIRouter(prefix="/cards", tags=["cards"])
@@ -292,8 +292,10 @@ def set_new_positions(body: SetNewPositions, handle: CollectionHandle = Depends(
     offline on a device and a reposition is then written for it here, the reposition's
     newer row replaces the answer when the device syncs, and the card comes back new.
 
-    This route writes `due` and `usn = col.usn()` (so the change syncs) and leaves `mod`
-    as it was. Against a device that answered the card, the answer's mtime is newer and it
+    This route writes `due` and `usn = col.usn()` (so the change syncs) and sets `mod` one
+    second before what it was (`anki_api.keep_mtime.STEP_BACK`: Anki's set-flag keeps a card's
+    mtime, so a flag set on an unsynced device would otherwise tie with this write, and on a
+    tie each side keeps its own row). Against a device that answered the card, the answer's mtime is newer and it
     wins on both sides; against a device that did not touch the card, the row is not
     pending there and the new position is taken as with any change.
 
@@ -326,7 +328,7 @@ def set_new_positions(body: SetNewPositions, handle: CollectionHandle = Depends(
         writes = [(pos, usn, cid) for cid, pos in wanted.items() if rows[cid][1] != pos]
         if writes:
             col.db.transact(lambda: col.db.executemany(
-                "update cards set due = ?, usn = ? where id = ?", writes,
+                f"update cards set due = ?, usn = ?, mod = mod - {STEP_BACK} where id = ?", writes,
             ))
     return {"written": len(writes), "unchanged": len(wanted) - len(writes)}
 
