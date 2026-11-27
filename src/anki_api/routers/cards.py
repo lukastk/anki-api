@@ -12,6 +12,7 @@ from pydantic import Field
 from ..collection_handle import CollectionHandle
 from ..deps import get_handle
 from ..ids import parse_id, parse_ids
+from ..keep_mtime import keeping_mtime
 from ..schemas.common import Mutation, RequestModel, mutation
 
 router = APIRouter(prefix="/cards", tags=["cards"])
@@ -19,6 +20,14 @@ router = APIRouter(prefix="/cards", tags=["cards"])
 
 class CardIds(RequestModel):
     card_ids: list[str]
+
+
+KEEP_MTIME_DOC = ("keep the cards' mtime (see anki_api.keep_mtime): a change made to the card on an unsynced "
+                  "device stays newer and wins the sync; usn is still -1, so the write syncs")
+
+
+class SuspendCards(CardIds):
+    keep_mtime: bool = Field(default=False, description=KEEP_MTIME_DOC)
 
 
 class SetDeck(CardIds):
@@ -59,6 +68,7 @@ class PatchCard(RequestModel):
 
 class CustomData(RequestModel):
     custom_data: str = Field(description="a JSON object as a string; keys <= 8 bytes, whole string <= 100 bytes")
+    keep_mtime: bool = Field(default=False, description=KEEP_MTIME_DOC)
 
 
 CUSTOM_DATA_MAX_BYTES = 100
@@ -186,11 +196,13 @@ def _validate_custom_data(value: str) -> None:
         raise HTTPException(status_code=422, detail=f"custom_data keys over {CUSTOM_DATA_MAX_KEY_BYTES} bytes: {long_keys}")
 
 
-def _write_custom_data(handle: CollectionHandle, card_id: str, value: str) -> Mutation:
+def _write_custom_data(handle: CollectionHandle, card_id: str, value: str, *, keep_mtime: bool = False) -> Mutation:
     cid = parse_id(card_id)
     with handle.locked() as col:
         card = col.get_card(cid)
         card.custom_data = value
+        if keep_mtime:
+            return mutation(keeping_mtime(col, [cid], lambda: col.update_card(card)))
         return mutation(col.update_card(card))
 
 
@@ -198,26 +210,33 @@ def _write_custom_data(handle: CollectionHandle, card_id: str, value: str) -> Mu
 def set_custom_data(card_id: str, body: CustomData, handle: CollectionHandle = Depends(get_handle)) -> Mutation:
     """Replace the card's customData (the per-card JSON that custom schedulers read as `customData`). 422 outside Anki's limits."""
     _validate_custom_data(body.custom_data)
-    return _write_custom_data(handle, card_id, body.custom_data)
+    return _write_custom_data(handle, card_id, body.custom_data, keep_mtime=body.keep_mtime)
 
 
 @router.delete("/{card_id}/custom-data")
-def clear_custom_data(card_id: str, handle: CollectionHandle = Depends(get_handle)) -> Mutation:
-    """Clear the card's customData."""
-    return _write_custom_data(handle, card_id, "")
+def clear_custom_data(card_id: str, keep_mtime: bool = False,
+                      handle: CollectionHandle = Depends(get_handle)) -> Mutation:
+    """Clear the card's customData. `?keep_mtime=true` keeps the card's mtime (see anki_api.keep_mtime)."""
+    return _write_custom_data(handle, card_id, "", keep_mtime=keep_mtime)
 
 
 @router.post("/actions/suspend")
-def suspend(body: CardIds, handle: CollectionHandle = Depends(get_handle)) -> Mutation:
+def suspend(body: SuspendCards, handle: CollectionHandle = Depends(get_handle)) -> Mutation:
+    """Suspend cards; `keep_mtime` keeps their mtime (see anki_api.keep_mtime)."""
+    cids = parse_ids(body.card_ids)
     with handle.locked() as col:
-        out = col.sched.suspend_cards(parse_ids(body.card_ids))
+        op = lambda: col.sched.suspend_cards(cids)  # noqa: E731
+        out = keeping_mtime(col, cids, op) if body.keep_mtime else op()
         return mutation(out.changes, count=out.count)
 
 
 @router.post("/actions/unsuspend")
-def unsuspend(body: CardIds, handle: CollectionHandle = Depends(get_handle)) -> Mutation:
+def unsuspend(body: SuspendCards, handle: CollectionHandle = Depends(get_handle)) -> Mutation:
+    """Unsuspend cards; `keep_mtime` keeps their mtime (see anki_api.keep_mtime)."""
+    cids = parse_ids(body.card_ids)
     with handle.locked() as col:
-        return mutation(col.sched.unsuspend_cards(parse_ids(body.card_ids)))
+        op = lambda: col.sched.unsuspend_cards(cids)  # noqa: E731
+        return mutation(keeping_mtime(col, cids, op) if body.keep_mtime else op())
 
 
 @router.post("/actions/bury")

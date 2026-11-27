@@ -21,14 +21,14 @@ the stored shape and answer 422 the same way.
 | `POST` | `/v1/cards/actions/restore-buried-and-suspended` | Clear both buried and suspended states for a selection in one undoable op. |
 | `POST` | `/v1/cards/actions/set-deck` |  |
 | `POST` | `/v1/cards/actions/set-flag` |  |
-| `POST` | `/v1/cards/actions/suspend` |  |
+| `POST` | `/v1/cards/actions/suspend` | Suspend cards. Optional `keep_mtime` (default false) runs Anki's own operation and then puts the cards' mtimes back (usn stays -1, so it syncs): a change made to the card on an unsynced device, such as an answer, is newer and wins the sync instead of being replaced. |
 | `POST` | `/v1/cards/actions/unbury` |  |
-| `POST` | `/v1/cards/actions/unsuspend` |  |
+| `POST` | `/v1/cards/actions/unsuspend` | Unsuspend cards. Optional `keep_mtime` (default false) runs Anki's own operation and then puts the cards' mtimes back (usn stays -1, so it syncs): a change made to the card on an unsynced device, such as an answer, is newer and wins the sync instead of being replaced. |
 | `POST` | `/v1/cards/views` | Bulk card views for a card-id selection, with each card's first_review/latest_review (epoch seconds as JSON integers, from RATED revlog rows only — a MANUAL set-due-date/forget row does not count, as in Anki 26's card info — null when there is none; `/v1/stats/card/{id}` reports the same values as strings — protobuf int64 — so compare as numbers). |
 | `GET` | `/v1/cards/{card_id}` | One card's view — the same shape as an element of POST /cards/views, first_review/latest_review included. Views also carry `mtime` (the card row's `mod`, epoch seconds), `usn` (-1 while pending sync), `custom_data` (string, `""` when unset), `memory_state` (`{stability, difficulty}` or null) and `desired_retention` (float or null). |
 | `PATCH` | `/v1/cards/{card_id}` | Write scheduling columns directly (mutate-then-update_card). Meant for |
-| `PUT` | `/v1/cards/{card_id}/custom-data` | Replace the card's customData (a JSON object as a string). 422 unless it is an object, every key ≤ 8 bytes and the whole string ≤ 100 bytes (Anki's limits). |
-| `DELETE` | `/v1/cards/{card_id}/custom-data` | Clear the card's customData. |
+| `PUT` | `/v1/cards/{card_id}/custom-data` | Replace the card's customData (a JSON object as a string). 422 unless it is an object, every key ≤ 8 bytes and the whole string ≤ 100 bytes (Anki's limits). Optional `keep_mtime` (default false) runs Anki's own operation and then puts the cards' mtimes back (usn stays -1, so it syncs): a change made to the card on an unsynced device, such as an answer, is newer and wins the sync instead of being replaced. |
+| `DELETE` | `/v1/cards/{card_id}/custom-data` | Clear the card's customData. `?keep_mtime=true` keeps the card's mtime, as on the PUT. |
 
 ## deck-presets
 
@@ -161,7 +161,7 @@ the stored shape and answer 422 the same way.
 | `POST` | `/v1/review/grade-now` | Grade cards without showing them (Anki's Grade Now): one revlog row per card, rescheduled as an answer with `rating` would. Works under any daily limits (0/0 included). Suspended cards stay suspended (the backend unsuspends them; the endpoint re-suspends); buried cards end up unburied. 404 for an unknown card (nothing graded), 422 for an unknown rating. |
 | `GET` | `/v1/review/counts` | Today's new/learn/review counts for the current deck, or for the deck named `deck`. 404 if there is no deck of that name (it is not created). |
 | `GET` | `/v1/review/next` | The next card due for review, or null if the queue is empty. 404 if `deck` names no deck (it is not created). |
-| `POST` | `/v1/review/set-due-date` |  |
+| `POST` | `/v1/review/set-due-date` | Anki's Set Due Date (`days` in its DSL: "0", "1", "3-7", "1!"). Optional `keep_mtime` (default false) runs Anki's own operation and then puts the cards' mtimes back (usn stays -1, so it syncs): a change made to the card on an unsynced device, such as an answer, is newer and wins the sync instead of being replaced. The MANUAL revlog row Anki writes for the reschedule syncs either way. |
 
 ## revlog
 

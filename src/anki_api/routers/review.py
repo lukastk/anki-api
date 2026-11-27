@@ -19,6 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from ..collection_handle import CollectionHandle
 from ..deps import get_handle
 from ..ids import parse_id, parse_ids
+from ..keep_mtime import keeping_mtime
 from ..schemas.common import Mutation, RequestModel, mutation
 
 router = APIRouter(prefix="/review", tags=["review"])
@@ -48,6 +49,7 @@ class GradeNow(RequestModel):
 class SetDueDate(RequestModel):
     card_ids: list[str]
     days: str  # Anki's set-due-date DSL, e.g. "0", "1", "3-7", "1!"
+    keep_mtime: bool = False  # keep the cards' mtime (anki_api.keep_mtime); the manual revlog row is written as ever
 
 
 def _encode_states(states: SchedulingStates) -> str:
@@ -151,5 +153,9 @@ def grade_now(body: GradeNow, handle: CollectionHandle = Depends(get_handle)) ->
 
 @router.post("/set-due-date")
 def set_due_date(body: SetDueDate, handle: CollectionHandle = Depends(get_handle)) -> Mutation:
+    """Anki's Set Due Date. `keep_mtime` keeps the cards' mtime (see anki_api.keep_mtime), so an answer made on
+    an unsynced device wins the sync over the reschedule; the MANUAL revlog row Anki writes for it syncs either way."""
+    cids = parse_ids(body.card_ids)
     with handle.locked() as col:
-        return mutation(col.sched.set_due_date(parse_ids(body.card_ids), body.days))
+        op = lambda: col.sched.set_due_date(cids, body.days)  # noqa: E731
+        return mutation(keeping_mtime(col, cids, op) if body.keep_mtime else op())
