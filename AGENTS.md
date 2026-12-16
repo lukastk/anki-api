@@ -72,7 +72,17 @@ approval.
   builds the notetype in one schema-neutral operation), are refused on a synced
   collection (`DELETE /v1/deck-presets/{id}`), or, where the change is inherent
   (`notetypes/actions/change-mapped`), report `schema_modified` and
-  `full_sync_required` read from the collection.
+  `full_sync_required` read from the collection. The one exception is
+  `POST /v1/deck-presets/{id}/delete-unused-for-full-sync`, a separate route that
+  deletes an unused preset only when the collection already has an unsynced schema
+  change; it never bypasses the ordinary DELETE guard.
+- **Card writes keep mtime so offline answers win sync.** Sync merges card rows by
+  mtime, and every Anki card operation stamps the current time, so a write here would
+  replace a change (e.g. an answer) made on a device that has not synced yet.
+  `keep_mtime.keeping_mtime` runs the operation and then sets each card's mtime one
+  second before its old value (`STEP_BACK`). Suspend/unsuspend, custom-data and
+  set-due-date take an opt-in `keep_mtime`; `/cards/actions/set-new-positions` always
+  keeps it. Don't drop this from those routes.
 - **Errors are loud.** `errors.py` maps `anki.errors.*` to specific HTTP codes;
   unrecognised backend errors become a 500. NEVER add silent fallbacks that mask
   bugs (e.g. returning a default for a missing id) — raise `HTTPException(404)`.
@@ -84,7 +94,7 @@ approval.
 `src/anki_api/`: `app.py` (factory + lifespan, router registration),
 `__main__.py` (CLI entry point — `uvicorn.run` on `ANKI_API_HOST`/`ANKI_API_PORT`),
 `collection_handle.py`, `config.py`, `deps.py` (`get_handle` dependency),
-`errors.py`, `ids.py`, `schemas/common.py` (OpChanges + Mutation), and one file
+`errors.py`, `ids.py`, `keep_mtime.py` (`keeping_mtime`, see invariants), `schemas/common.py` (OpChanges + Mutation), and one file
 per domain in `routers/`. Tests mirror under `tests/unit` and `tests/e2e` — mostly
 one `test_<domain>.py` per domain, plus cross-cutting suites (`test_failure_paths.py`,
 `test_card_actions_extra.py`); `tests/conftest.py` has the `api`/`handle`/`settings`
